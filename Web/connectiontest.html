@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>Connection Test</title></head>
+<body>
+<div id="ConnectionTestPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-button">
+  <div data-role="content"><div class="content-primary">
+    <h2>Connection Test</h2>
+    <p>Measures throughput between this device and the server, then recommends a streaming bitrate and resolution.</p>
+    <button is="emby-button" id="ctRun" class="raised button-submit block"><span>Run test</span></button>
+    <pre id="ctOut" style="margin-top:1em"></pre>
+    <button is="emby-button" id="ctApply" class="raised block" style="display:none"><span>Apply bitrate limit to my account</span></button>
+    <p id="ctNote" class="fieldDescription"></p>
+  </div></div>
+  <script>
+  (function () {
+    var page = document.querySelector('#ConnectionTestPage');
+    var mbps = 0;
+    function url(p) { return ApiClient.getUrl('ConnectionTest/' + p); }
+    function auth() { return { 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"' }; }
+    async function measure() {
+      var size = 8 * 1024 * 1024, t = performance.now();
+      var r = await fetch(url('Download?bytes=' + size + '&_=' + Date.now()), { headers: auth(), cache: 'no-store' });
+      var buf = await r.arrayBuffer();
+      var down = buf.byteLength * 8 / 1e6 / ((performance.now() - t) / 1000);
+      var body = new Uint8Array(4 * 1024 * 1024);
+      t = performance.now();
+      await fetch(url('Upload'), { method: 'POST', headers: auth(), body: body });
+      var up = body.length * 8 / 1e6 / ((performance.now() - t) / 1000);
+      return { down: down, up: up };
+    }
+    page.querySelector('#ctRun').addEventListener('click', async function () {
+      var out = page.querySelector('#ctOut'); out.textContent = 'Testing...';
+      try {
+        var m = await measure();
+        // Streaming is server->client, so download speed is the relevant figure.
+        mbps = m.down;
+        var rec = await (await fetch(url('Recommend?mbps=' + mbps), { headers: auth() })).json();
+        out.textContent = 'Download: ' + m.down.toFixed(1) + ' Mbps\nUpload: ' + m.up.toFixed(1) +
+          ' Mbps\nRecommended: ' + rec.resolution + ' @ ' + rec.bitrateMbps + ' Mbps';
+        page.querySelector('#ctApply').style.display = '';
+        page.querySelector('#ctNote').textContent = 'Resolution is a recommendation; pick it in the player quality menu. Apply sets a server-enforced remote bitrate limit.';
+      } catch (e) { out.textContent = 'Test failed: ' + e; }
+    });
+    page.querySelector('#ctApply').addEventListener('click', async function () {
+      var r = await fetch(url('Apply?mbps=' + mbps), { method: 'POST', headers: auth() });
+      page.querySelector('#ctNote').textContent = r.ok ? 'Bitrate limit applied.' : 'Failed to apply (' + r.status + ').';
+    });
+  })();
+  </script>
+</div>
+</body>
+</html>

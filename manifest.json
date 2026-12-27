@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Connection Test",
+    "guid": "6f1c2a9e-3b7d-4c58-9a41-5e0d8b2f7c13",
+    "overview": "Test connection throughput and recommend streaming quality.",
+    "description": "Experimental administrator dashboard connection test for Jellyfin 12.3.",
+    "owner": "SpeeLee",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Initial experimental release for Jellyfin 12.3.",
+        "targetAbi": "12.3.0.0",
+        "sourceUrl": "https://github.com/SpeeLee/Jellyfin.Plugin.ConnectionTest/releases/download/v1.0.0.0/connection-test_1.0.0.0.zip",
+        "checksum": "7b09ade779a1c4e9c52aa7035a55f2c0",
+        "timestamp": "2026-12-27T17:24:00Z"
+      }
+    ]
+  }
+]
