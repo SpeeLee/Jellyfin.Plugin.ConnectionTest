@@ -58,12 +58,18 @@ public class ConnectionTestController : ControllerBase
     [HttpGet("Recommend")]
     public ActionResult<StreamingRecommendation> Recommend([FromQuery] double mbps)
     {
-        if (mbps < 0 || double.IsNaN(mbps))
+        if (!double.IsFinite(mbps) || mbps <= 0)
         {
-            return BadRequest();
+            return BadRequest("Speed must be a positive finite number.");
         }
 
-        return RecommendationEngine.Recommend(mbps, Safety);
+        var rec = RecommendationEngine.Recommend(mbps, Safety);
+        if (rec is null)
+        {
+            return UnprocessableEntity("Measured speed is below the lowest Jellyfin Web quality preset after applying safety headroom.");
+        }
+
+        return rec;
     }
 
     /// <summary>Sets the calling user's server-enforced remote client bitrate limit.</summary>
@@ -71,9 +77,15 @@ public class ConnectionTestController : ControllerBase
     [Authorize(Policy = Policies.RequiresElevation)]
     public async Task<ActionResult> Apply([FromQuery] double mbps)
     {
-        if (mbps <= 0 || double.IsNaN(mbps))
+        if (!double.IsFinite(mbps) || mbps <= 0)
         {
-            return BadRequest();
+            return BadRequest("Speed must be a positive finite number.");
+        }
+
+        var rec = RecommendationEngine.Recommend(mbps, Safety);
+        if (rec is null)
+        {
+            return UnprocessableEntity("Measured speed is below the lowest Jellyfin Web quality preset after applying safety headroom.");
         }
 
         var idClaim = User.Claims.FirstOrDefault(c => c.Type == "Jellyfin-UserId")?.Value;
@@ -94,8 +106,7 @@ public class ConnectionTestController : ControllerBase
             return NotFound();
         }
 
-        var rec = RecommendationEngine.Recommend(mbps, Safety);
-        policy.RemoteClientBitrateLimit = rec.BitrateMbps * 1_000_000;
+        policy.RemoteClientBitrateLimit = rec.Bitrate;
         await _userManager.UpdatePolicyAsync(userId, policy).ConfigureAwait(false);
         return Ok(rec);
     }

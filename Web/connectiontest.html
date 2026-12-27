@@ -5,7 +5,7 @@
 <div id="ConnectionTestPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-button">
   <div data-role="content"><div class="content-primary">
     <h2>Connection Test</h2>
-    <p>Measures throughput between this device and the server, then recommends a streaming bitrate and resolution.</p>
+    <p>Measures throughput between this device and the server, then recommends a Jellyfin Web streaming bitrate.</p>
     <button is="emby-button" id="ctRun" class="raised button-submit block"><span>Run test</span></button>
     <pre id="ctOut" style="margin-top:1em"></pre>
     <button is="emby-button" id="ctApply" class="raised block" style="display:none"><span>Apply bitrate limit to my account</span></button>
@@ -17,33 +17,69 @@
     var mbps = 0;
     function url(p) { return ApiClient.getUrl('ConnectionTest/' + p); }
     function auth() { return { 'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"' }; }
+    async function checkedFetch(path, options) {
+      var response = await fetch(url(path), options);
+      if (!response.ok) {
+        if (response.status === 422) {
+          throw new Error('Connection is too slow for the lowest Jellyfin Web quality preset with safety headroom.');
+        }
+        throw new Error('Request failed (' + response.status + ').');
+      }
+      return response;
+    }
     async function measure() {
       var size = 8 * 1024 * 1024, t = performance.now();
-      var r = await fetch(url('Download?bytes=' + size + '&_=' + Date.now()), { headers: auth(), cache: 'no-store' });
+      var r = await checkedFetch('Download?bytes=' + size + '&_=' + Date.now(), { headers: auth(), cache: 'no-store' });
       var buf = await r.arrayBuffer();
       var down = buf.byteLength * 8 / 1e6 / ((performance.now() - t) / 1000);
       var body = new Uint8Array(4 * 1024 * 1024);
       t = performance.now();
-      await fetch(url('Upload'), { method: 'POST', headers: auth(), body: body });
+      await checkedFetch('Upload', { method: 'POST', headers: auth(), body: body });
       var up = body.length * 8 / 1e6 / ((performance.now() - t) / 1000);
+      if (!Number.isFinite(down) || down <= 0 || !Number.isFinite(up) || up <= 0) {
+        throw new Error('Could not measure a valid connection speed.');
+      }
       return { down: down, up: up };
     }
     page.querySelector('#ctRun').addEventListener('click', async function () {
-      var out = page.querySelector('#ctOut'); out.textContent = 'Testing...';
+      var out = page.querySelector('#ctOut');
+      var apply = page.querySelector('#ctApply');
+      var note = page.querySelector('#ctNote');
+      this.disabled = true;
+      apply.style.display = 'none';
+      mbps = 0;
+      note.textContent = '';
+      out.textContent = 'Testing...';
       try {
         var m = await measure();
-        // Streaming is server->client, so download speed is the relevant figure.
+        var rec = await (await checkedFetch('Recommend?mbps=' + m.down, { headers: auth() })).json();
+        if (!rec || !Number.isFinite(rec.bitrate) || rec.bitrate <= 0 ||
+            !Number.isInteger(rec.referenceHeight) || rec.referenceHeight <= 0) {
+          throw new Error('Server returned an invalid recommendation.');
+        }
         mbps = m.down;
-        var rec = await (await fetch(url('Recommend?mbps=' + mbps), { headers: auth() })).json();
         out.textContent = 'Download: ' + m.down.toFixed(1) + ' Mbps\nUpload: ' + m.up.toFixed(1) +
-          ' Mbps\nRecommended: ' + rec.resolution + ' @ ' + rec.bitrateMbps + ' Mbps';
-        page.querySelector('#ctApply').style.display = '';
-        page.querySelector('#ctNote').textContent = 'Resolution is a recommendation; pick it in the player quality menu. Apply sets a server-enforced remote bitrate limit.';
-      } catch (e) { out.textContent = 'Test failed: ' + e; }
+          ' Mbps\nRecommended Jellyfin Web quality: ' + (rec.bitrate / 1000000) + ' Mbps' +
+          '\nPreset reference height: ' + rec.referenceHeight + 'p';
+        apply.style.display = '';
+        note.textContent = 'The reference height is not a resolution limit. Actual resolution depends on the video and player. Apply changes your account-wide remote bitrate limit.';
+      } catch (e) {
+        out.textContent = 'Test failed: ' + e.message;
+      } finally {
+        this.disabled = false;
+      }
     });
     page.querySelector('#ctApply').addEventListener('click', async function () {
-      var r = await fetch(url('Apply?mbps=' + mbps), { method: 'POST', headers: auth() });
-      page.querySelector('#ctNote').textContent = r.ok ? 'Bitrate limit applied.' : 'Failed to apply (' + r.status + ').';
+      var note = page.querySelector('#ctNote');
+      this.disabled = true;
+      try {
+        await checkedFetch('Apply?mbps=' + mbps, { method: 'POST', headers: auth() });
+        note.textContent = 'Account-wide remote bitrate limit applied.';
+      } catch (e) {
+        note.textContent = 'Failed to apply: ' + e.message;
+      } finally {
+        this.disabled = false;
+      }
     });
   })();
   </script>

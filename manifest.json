@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "1.0.1.0",
+        "changelog": "Fix recommendation display and select Jellyfin Web 12.3 bitrate presets.",
+        "targetAbi": "12.3.0.0",
+        "sourceUrl": "https://github.com/SpeeLee/Jellyfin.Plugin.ConnectionTest/releases/download/v1.0.1.0/connection-test_1.0.1.0.zip",
+        "checksum": "23c318e20ffd7a645d7ad250434818fa",
+        "timestamp": "2026-12-27T17:34:40Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "Initial experimental release for Jellyfin 12.3.",
         "targetAbi": "12.3.0.0",

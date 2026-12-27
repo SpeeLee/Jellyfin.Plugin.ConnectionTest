@@ -1,31 +1,56 @@
 using System;
+using System.Text.Json.Serialization;
 
 namespace Jellyfin.Plugin.ConnectionTest;
 
-public record StreamingRecommendation(double MeasuredMbps, int BitrateMbps, string Resolution, int Width, int Height);
+public record StreamingRecommendation(
+    [property: JsonPropertyName("measuredMbps")] double MeasuredMbps,
+    [property: JsonPropertyName("bitrate")] int Bitrate,
+    [property: JsonPropertyName("referenceHeight")] int ReferenceHeight);
 
 public static class RecommendationEngine
 {
-    // Minimum budget (Mbps) required for each tier, highest first.
-    private static readonly (int MinMbps, int MaxMbps, string Label, int W, int H)[] Tiers =
+    // Jellyfin Web 12.3 qualityOptions.js; the height is a client preset hint,
+    // not an enforced resolution limit.
+    private static readonly (int Bitrate, int Height)[] Presets =
     {
-        (40, 120, "4K", 3840, 2160),
-        (8, 40, "1080p", 1920, 1080),
-        (4, 8, "720p", 1280, 720),
-        (2, 4, "480p", 854, 480),
+        (120_000_000, 2160),
+        (80_000_000, 2160),
+        (60_000_000, 2160),
+        (40_000_000, 2160),
+        (20_000_000, 2160),
+        (15_000_000, 1440),
+        (10_000_000, 1440),
+        (8_000_000, 1080),
+        (6_000_000, 1080),
+        (4_000_000, 720),
+        (3_000_000, 720),
+        (1_500_000, 720),
+        (720_000, 480),
+        (420_000, 360),
     };
 
-    public static StreamingRecommendation Recommend(double measuredMbps, double safetyFactor)
+    public static StreamingRecommendation? Recommend(double measuredMbps, double safetyFactor)
     {
-        var budget = measuredMbps * safetyFactor;
-        foreach (var t in Tiers)
+        if (!double.IsFinite(measuredMbps) || measuredMbps <= 0)
         {
-            if (budget >= t.MinMbps)
+            throw new ArgumentOutOfRangeException(nameof(measuredMbps), "Speed must be finite and positive.");
+        }
+
+        if (!double.IsFinite(safetyFactor) || safetyFactor <= 0 || safetyFactor > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(safetyFactor), "Safety factor must be finite, positive and no greater than 1.");
+        }
+
+        var budget = measuredMbps * safetyFactor * 1_000_000;
+        foreach (var preset in Presets)
+        {
+            if (budget >= preset.Bitrate)
             {
-                return new StreamingRecommendation(measuredMbps, (int)Math.Min(budget, t.MaxMbps), t.Label, t.W, t.H);
+                return new StreamingRecommendation(measuredMbps, preset.Bitrate, preset.Height);
             }
         }
 
-        return new StreamingRecommendation(measuredMbps, Math.Max(1, (int)budget), "360p", 640, 360);
+        return null;
     }
 }
